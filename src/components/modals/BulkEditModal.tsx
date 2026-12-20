@@ -5,7 +5,7 @@ import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
 import { closeBulkEdit } from "@/features/ui/uiSlice";
-import { bulkUpdateTasks } from "@/features/tasks/tasksSlice";
+import { useBulkUpdateMutation } from "@/features/tasks/tasksApi";
 import { TaskStatus, TaskPriority } from "@/types";
 
 const BulkEditModal: React.FC = () => {
@@ -16,6 +16,7 @@ const BulkEditModal: React.FC = () => {
 
   const [status, setStatus] = useState<TaskStatus>("not started");
   const [priority, setPriority] = useState<TaskPriority>("none");
+  const [bulkUpdate, bulkState] = useBulkUpdateMutation();
 
   const handleClose = () => {
     dispatch(closeBulkEdit());
@@ -26,12 +27,10 @@ const BulkEditModal: React.FC = () => {
 
     const updates = editType === "status" ? { status } : { priority };
 
-    dispatch(
-      bulkUpdateTasks({
-        taskIds: selectedTaskIds,
-        updates,
-      })
-    );
+    void bulkUpdate({
+      ids: selectedTaskIds,
+      patch: updates,
+    });
 
     handleClose();
   };
@@ -97,6 +96,7 @@ const BulkEditModal: React.FC = () => {
             </Dialog.Close>
             <button
               onClick={handleApply}
+              disabled={bulkState.isLoading}
               className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
             >
               Apply

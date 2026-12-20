@@ -7,6 +7,7 @@ import DeleteConfirmModal from "@/components/modals/DeleteConfirmModal";
 import TaskDetailView from "@/components/views/TaskDetailView";
 import { useAppSelector, useAppDispatch } from "@/lib/hooks";
 import { closeTaskDetail } from "@/features/ui/uiSlice";
+import { useListTasksQuery } from "@/features/tasks/tasksApi";
 
 export default function ViewsLayout({
   children,
@@ -18,7 +19,7 @@ export default function ViewsLayout({
     (state) => state.ui.isTaskDetailOpen
   );
   const viewingTaskId = useAppSelector((state) => state.ui.viewingTaskId);
-  const tasks = useAppSelector((state) => state.tasks.items);
+  const { data: tasks = [] } = useListTasksQuery({});
 
   const taskBeingViewed = viewingTaskId
     ? tasks.find((task) => task.id === viewingTaskId)

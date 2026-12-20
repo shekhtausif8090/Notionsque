@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { tasks } from "@/db/schema";
 import { updateTaskSchema } from "@/lib/api/validators";
@@ -67,26 +67,38 @@ export async function PATCH(req: NextRequest, ctx: RouteContext) {
       set.priority = newPriority;
 
       if (updates.destinationIndex !== undefined) {
-        // shift dest bucket positions >= destinationIndex up by 1, then insert at destinationIndex
-        await db.execute(sql`
-          UPDATE ${tasks}
-          SET position = position + 1, updated_at = now()
-          WHERE priority = ${newPriority}
-            AND position >= ${updates.destinationIndex}
-            AND id <> ${id}
-        `);
-        set.position = updates.destinationIndex;
+        const shift = db
+          .update(tasks)
+          .set({ position: sql`${tasks.position} + 1`, updatedAt: new Date() })
+          .where(
+            and(
+              eq(tasks.priority, newPriority),
+              gte(tasks.position, updates.destinationIndex),
+              ne(tasks.id, id),
+            ),
+          );
+
+        const move = db
+          .update(tasks)
+          .set({
+            ...set,
+            priority: newPriority,
+            position: updates.destinationIndex,
+          })
+          .where(eq(tasks.id, id))
+          .returning();
+
+        const [, [row]] = await db.batch([shift, move]);
+        if (!row) return apiError("Task not found", 404);
+        return apiOk(serializeTask(row));
       } else if (updates.position !== undefined) {
         set.position = updates.position;
       } else {
-        // append: position = MAX+1 in destination bucket
-        const result = await db.execute<{ maxPos: number | null }>(sql`
-          SELECT COALESCE(MAX(position), -1) AS "maxPos"
+        set.position = sql`(
+          SELECT COALESCE(MAX(${tasks.position}), -1) + 1
           FROM ${tasks}
-          WHERE priority = ${newPriority} AND id <> ${id}
-        `);
-        const maxPos = result.rows[0]?.maxPos;
-        set.position = (maxPos ?? -1) + 1;
+          WHERE ${tasks.priority} = ${newPriority} AND ${tasks.id} <> ${id}
+        )`;
       }
     } else if (updates.position !== undefined) {
       set.position = updates.position;

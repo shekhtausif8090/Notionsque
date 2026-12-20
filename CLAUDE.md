@@ -85,7 +85,7 @@ Gaps after deletes are tolerated; clients sort by `position`.
 
 ### Neon HTTP driver constraint
 
-The DB client ([src/db/index.ts](src/db/index.ts)) uses `drizzle-orm/neon-http`. **It does not support multi-statement transactions.** Position-touching ops are written as single statements (CTEs, `CASE` UPDATE, `jsonb_set`) so each statement is atomic in Postgres. If you need multi-statement atomicity, switch to the WebSocket pool driver (`drizzle-orm/neon-serverless`) for that handler.
+The DB client ([src/db/index.ts](src/db/index.ts)) uses `drizzle-orm/neon-http`. It supports **non-interactive transactions through `db.batch([...])`**. Position-touching operations that can change multiple rows use `db.batch([...])`; operations that only touch one row use a single statement or CTE. `db.batch` keeps the stateless HTTP design and either commits or rolls back the batch. It is not an interactive read-then-decide transaction.
 
 `db.execute(sql\`…\`)`returns`NeonHttpQueryResult<T>`, **not** an array — read `.rows`. Never destructure directly: `const result = await db.execute(...); const row = result.rows[0]`.
 

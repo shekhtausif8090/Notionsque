@@ -6,13 +6,19 @@ import React from "react";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
 import { closeDeleteConfirm } from "@/features/ui/uiSlice";
-import { deleteTask, deleteTasks } from "@/features/tasks/tasksSlice";
+import {
+  useBulkDeleteMutation,
+  useDeleteTaskMutation,
+} from "@/features/tasks/tasksApi";
 
 const DeleteConfirmModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const isOpen = useAppSelector((state) => state.ui.isDeleteConfirmOpen);
   const taskId = useAppSelector((state) => state.ui.deletingTaskId);
   const deletingTaskIds = useAppSelector((state) => state.ui.deletingTaskIds);
+  const [deleteTask, deleteState] = useDeleteTaskMutation();
+  const [bulkDelete, bulkState] = useBulkDeleteMutation();
+  const isDeleting = deleteState.isLoading || bulkState.isLoading;
 
   const handleClose = () => {
     dispatch(closeDeleteConfirm());
@@ -20,9 +26,9 @@ const DeleteConfirmModal: React.FC = () => {
 
   const handleDelete = () => {
     if (!taskId && deletingTaskIds.length > 0) {
-      dispatch(deleteTasks(deletingTaskIds));
+      void bulkDelete(deletingTaskIds);
     } else if (taskId) {
-      dispatch(deleteTask(taskId));
+      void deleteTask(taskId);
     }
     handleClose();
   };
@@ -56,6 +62,7 @@ const DeleteConfirmModal: React.FC = () => {
             <AlertDialog.Action asChild>
               <button
                 onClick={handleDelete}
+                disabled={isDeleting}
                 className="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
               >
                 Delete

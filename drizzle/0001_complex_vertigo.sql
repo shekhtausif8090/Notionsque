@@ -1,0 +1,1 @@
+CREATE INDEX "tasks_priority_position_idx" ON "tasks" USING btree ("priority","position");

@@ -15,10 +15,11 @@ import {
   openDeleteConfirm,
 } from "@/features/ui/uiSlice";
 import {
-  updateTaskPriority,
-  reorderTasks,
-  addTask,
-} from "@/features/tasks/tasksSlice";
+  useCreateTaskMutation,
+  useListTasksQuery,
+  useReorderTasksMutation,
+  useUpdateTaskMutation,
+} from "@/features/tasks/tasksApi";
 import { TaskPriority, Task } from "@/types";
 import { getStatusBadgeClass } from "@/lib/utils";
 
@@ -37,10 +38,37 @@ const priorityDotClass = (priority: TaskPriority): string => {
   }
 };
 
+const groupTasksByPriority = (items: Task[]) => {
+  const priorityOrder: TaskPriority[] = [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "urgent",
+  ];
+
+  return priorityOrder.reduce(
+    (grouped, priority) => {
+      grouped[priority] = items
+        .filter((task) => task.priority === priority)
+        .sort(
+          (a, b) =>
+            a.position - b.position ||
+            a.createdAt.localeCompare(b.createdAt),
+        );
+      return grouped;
+    },
+    {} as Record<TaskPriority, Task[]>,
+  );
+};
+
 const KanbanView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const tasks = useAppSelector((state) => state.tasks.items);
   const filterConfig = useAppSelector((state) => state.ui.filterConfig);
+  const { data: tasks = [], isLoading, isError, refetch } = useListTasksQuery({});
+  const [createTask] = useCreateTaskMutation();
+  const [reorderTasks] = useReorderTasksMutation();
+  const [updateTask] = useUpdateTaskMutation();
 
   const [newTaskInputs, setNewTaskInputs] = useState<
     Record<TaskPriority, string>
@@ -55,56 +83,30 @@ const KanbanView: React.FC = () => {
   const [activeInputColumn, setActiveInputColumn] =
     useState<TaskPriority | null>(null);
 
-  const filteredTasks = React.useMemo(() => {
-    return tasks.filter((task) => {
-      if (
-        filterConfig.status !== "all" &&
-        task.status !== filterConfig.status
-      ) {
-        return false;
-      }
-
-      if (
-        filterConfig.searchTerm &&
-        !task.title
-          .toLowerCase()
-          .includes(filterConfig.searchTerm.toLowerCase())
-      ) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [tasks, filterConfig]);
-
+  const allTasksByPriority = React.useMemo(
+    () => groupTasksByPriority(tasks),
+    [tasks],
+  );
   const tasksByPriority = React.useMemo(() => {
-    const priorityOrder: TaskPriority[] = [
-      "none",
-      "low",
-      "medium",
-      "high",
-      "urgent",
-    ];
-    const grouped = priorityOrder.reduce((acc, priority) => {
-      const priorityTasks = filteredTasks
-        .filter((task) => task.priority === priority)
-        .sort((a, b) => {
-          if (a.position === undefined && b.position === undefined) {
-            return (
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            );
-          }
-          if (a.position === undefined) return 1;
-          if (b.position === undefined) return -1;
-          return a.position - b.position;
-        });
-
-      acc[priority] = priorityTasks;
-      return acc;
-    }, {} as Record<TaskPriority, typeof filteredTasks>);
-
-    return grouped;
-  }, [filteredTasks]);
+    const filtered = tasks.filter((task) => {
+      if (filterConfig.status !== "all" && task.status !== filterConfig.status) {
+        return false;
+      }
+      if (
+        filterConfig.priority !== "all" &&
+        task.priority !== filterConfig.priority
+      ) {
+        return false;
+      }
+      const searchTerm = filterConfig.searchTerm.trim().toLowerCase();
+      return (
+        !searchTerm ||
+        task.title.toLowerCase().includes(searchTerm) ||
+        task.description.toLowerCase().includes(searchTerm)
+      );
+    });
+    return groupTasksByPriority(filtered);
+  }, [tasks, filterConfig]);
 
   const handleDragEnd = (result: DropResult) => {
     const { source, destination } = result;
@@ -123,29 +125,36 @@ const KanbanView: React.FC = () => {
     const taskId = result.draggableId;
 
     if (sourcePriority !== destinationPriority) {
-      dispatch(
-        updateTaskPriority({
-          id: taskId,
-          priority: destinationPriority,
-          destinationIndex: destination.index,
-        })
-      );
+      const visibleDestination = tasksByPriority[destinationPriority];
+      const fullDestination = allTasksByPriority[destinationPriority];
+      const insertionTarget = visibleDestination[destination.index];
+      const destinationIndex = insertionTarget
+        ? fullDestination.findIndex((task) => task.id === insertionTarget.id)
+        : fullDestination.length;
+
+      void updateTask({
+        id: taskId,
+        priority: destinationPriority,
+        destinationIndex,
+      });
     } else {
-      const columnTasks = tasksByPriority[sourcePriority];
-      const reorderedTasks = Array.from(columnTasks);
+      const visibleColumn = tasksByPriority[sourcePriority];
+      const reorderedTasks = Array.from(visibleColumn);
 
       const [movedTask] = reorderedTasks.splice(source.index, 1);
 
       reorderedTasks.splice(destination.index, 0, movedTask);
 
-      const newOrder = reorderedTasks.map((task) => task.id);
-
-      dispatch(
-        reorderTasks({
-          priority: sourcePriority,
-          taskIds: newOrder,
-        })
+      const reorderedVisibleIds = reorderedTasks.map((task) => task.id);
+      const visibleIds = new Set(visibleColumn.map((task) => task.id));
+      let nextVisibleIndex = 0;
+      const newOrder = allTasksByPriority[sourcePriority].map((task) =>
+        visibleIds.has(task.id)
+          ? reorderedVisibleIds[nextVisibleIndex++]
+          : task.id,
       );
+
+      void reorderTasks({ priority: sourcePriority, orderedIds: newOrder });
     }
   };
 
@@ -163,15 +172,13 @@ const KanbanView: React.FC = () => {
   const handleCreateTask = (priority: TaskPriority) => {
     const title = newTaskInputs[priority].trim();
     if (title) {
-      dispatch(
-        addTask({
-          title,
-          description: "",
-          status: "not started",
-          priority,
-          customFields: {},
-        })
-      );
+      void createTask({
+        title,
+        description: "",
+        status: "not started",
+        priority,
+        customFields: {},
+      });
 
       setNewTaskInputs((prev) => ({
         ...prev,
@@ -272,6 +279,17 @@ const KanbanView: React.FC = () => {
 
   return (
     <div className="h-full">
+      {isLoading && (
+        <div className="mb-3 text-sm text-zinc-500">Loading tasks...</div>
+      )}
+      {isError && (
+        <div className="mb-3 flex items-center justify-between rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>Could not load tasks.</span>
+          <button type="button" onClick={() => void refetch()} className="rounded border border-red-300 px-3 py-1">
+            Retry
+          </button>
+        </div>
+      )}
       <DragDropContext onDragEnd={handleDragEnd}>
         <div className="flex space-x-3 overflow-x-auto pb-4">
           {Object.entries(tasksByPriority).map(([priority, priorityTasks]) => (

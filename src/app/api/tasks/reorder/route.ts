@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { tasks } from "@/db/schema";
 import { reorderSchema } from "@/lib/api/validators";
@@ -24,18 +24,22 @@ export async function PATCH(req: NextRequest) {
   const dbPriority = toDbPriority(priority);
 
   try {
-    // Build CASE WHEN id = $1 THEN 0 WHEN id = $2 THEN 1 ... END
     const cases = orderedIds.map(
-      (id, idx) => sql`WHEN id = ${id} THEN ${idx}`
+      (id, idx) => sql`WHEN ${tasks.id} = ${id} THEN ${idx}::int`,
     );
 
-    await db.execute(sql`
-      UPDATE ${tasks}
-      SET position = CASE ${sql.join(cases, sql` `)} END,
-          updated_at = now()
-      WHERE priority = ${dbPriority}
-        AND id IN ${sql.raw(`(${orderedIds.map((id) => `'${id}'`).join(",")})`)}
-    `);
+    await db
+      .update(tasks)
+      .set({
+        position: sql`CASE ${sql.join(cases, sql` `)} END`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(tasks.priority, dbPriority),
+          inArray(tasks.id, orderedIds),
+        ),
+      );
 
     return apiOk({ ok: true, count: orderedIds.length });
   } catch (err) {

@@ -5,14 +5,21 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ChevronDown, Trash2 } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
 import { closeTaskModal } from "@/features/ui/uiSlice";
-import { addTask, updateTask } from "@/features/tasks/tasksSlice";
+import {
+  useCreateTaskMutation,
+  useListTasksQuery,
+  useUpdateTaskMutation,
+} from "@/features/tasks/tasksApi";
 import { TaskStatus, TaskPriority } from "@/types";
 
 const TaskModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const isOpen = useAppSelector((state) => state.ui.isTaskModalOpen);
   const editingTaskId = useAppSelector((state) => state.ui.editingTaskId);
-  const tasks = useAppSelector((state) => state.tasks.items);
+  const { data: tasks = [] } = useListTasksQuery({});
+  const [createTask, createState] = useCreateTaskMutation();
+  const [updateTask, updateState] = useUpdateTaskMutation();
+  const isSubmitting = createState.isLoading || updateState.isLoading;
 
   const taskToEdit = editingTaskId
     ? tasks.find((task) => task.id === editingTaskId)
@@ -27,9 +34,11 @@ const TaskModal: React.FC = () => {
   const [showCustomFields, setShowCustomFields] = useState(false);
   const [newFieldName, setNewFieldName] = useState("");
   const [newFieldValue, setNewFieldValue] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
+      setSubmitError(null);
       if (taskToEdit) {
         setTitle(taskToEdit.title);
         setDescription(taskToEdit.description);
@@ -57,32 +66,37 @@ const TaskModal: React.FC = () => {
 
     if (!title.trim()) return;
 
-    if (taskToEdit) {
-      dispatch(
-        updateTask({
+    setSubmitError(null);
+    const mutation = taskToEdit
+      ? updateTask({
           id: taskToEdit.id,
-          updates: {
-            title,
-            description,
-            status,
-            priority,
-            customFields,
-          },
-        })
-      );
-    } else {
-      dispatch(
-        addTask({
           title,
           description,
           status,
           priority,
           customFields,
         })
-      );
-    }
+      : createTask({ title, description, status, priority, customFields });
 
-    handleClose();
+    void mutation
+      .unwrap()
+      .then(handleClose)
+      .catch((error: unknown) => {
+        const apiMessage =
+          typeof error === "object" &&
+          error !== null &&
+          "data" in error &&
+          typeof error.data === "object" &&
+          error.data !== null &&
+          "error" in error.data &&
+          typeof error.data.error === "string"
+            ? error.data.error
+            : null;
+        setSubmitError(
+          apiMessage ??
+            "Could not save the task. Check your connection and database configuration, then try again.",
+        );
+      });
   };
 
   const handleAddCustomField = () => {
@@ -123,6 +137,11 @@ const TaskModal: React.FC = () => {
           </Dialog.Description>
 
           <form onSubmit={handleSubmit}>
+            {submitError && (
+              <p role="alert" className="mb-4 text-sm text-red-600">
+                {submitError}
+              </p>
+            )}
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Title *
@@ -286,6 +305,7 @@ const TaskModal: React.FC = () => {
               </Dialog.Close>
               <button
                 type="submit"
+                disabled={isSubmitting}
                 className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
               >
                 {taskToEdit ? "Update" : "Create"}

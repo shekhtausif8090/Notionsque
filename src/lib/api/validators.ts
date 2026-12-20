@@ -68,7 +68,11 @@ export const reorderSchema = z.object({
 
 export const customFieldSchema = z
   .object({
-    key: z.string().min(1),
+    key: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[\w\- ]+$/, "Invalid field name"),
     value: z.union([z.string(), z.number(), z.boolean()]).optional(),
   });
 

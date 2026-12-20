@@ -1,48 +1,17 @@
 import { configureStore } from "@reduxjs/toolkit";
-import taskReducer from "@/features/tasks/tasksSlice";
 import uiReducer from "@/features/ui/uiSlice";
-import {
-  persistStore,
-  persistReducer,
-  FLUSH,
-  REHYDRATE,
-  PAUSE,
-  PERSIST,
-  PURGE,
-  REGISTER,
-} from "redux-persist";
-import storage from "redux-persist/lib/storage";
-
-interface TasksState {
-  items: import("../types").Task[];
-}
-
-const persistConfig = {
-  key: "tasks",
-  storage,
-};
-
-const persistedTaskReducer = persistReducer<TasksState>(
-  persistConfig,
-  taskReducer
-);
+import { tasksApi } from "@/features/tasks/tasksApi";
 
 export function makeStore() {
   const store = configureStore({
     reducer: {
-      tasks: persistedTaskReducer,
       ui: uiReducer,
+      [tasksApi.reducerPath]: tasksApi.reducer,
     },
     middleware: (getDefaultMiddleware) =>
-      getDefaultMiddleware({
-        serializableCheck: {
-          ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],
-        },
-      }),
+      getDefaultMiddleware().concat(tasksApi.middleware),
   });
-
-  const persistor = persistStore(store);
-  return { store, persistor };
+  return { store };
 }
 
 export type AppStore = ReturnType<typeof makeStore>["store"];

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { tasks } from "@/db/schema";
 import {
@@ -24,32 +24,23 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return apiZodError(parsed.error);
 
   try {
-    // compute starting position per priority bucket from current MAX
-    const buckets = new Map<string, number>();
     const inputs = parsed.data.tasks;
-
-    const priorities = Array.from(new Set(inputs.map((t) => toDbPriority(t.priority))));
-    if (priorities.length) {
-      const result = await db.execute<{ priority: string; maxPos: number | null }>(sql`
-        SELECT priority::text AS priority, MAX(position) AS "maxPos"
-        FROM ${tasks}
-        WHERE priority IN ${sql.raw(`(${priorities.map((p) => `'${p}'`).join(",")})`)}
-        GROUP BY priority
-      `);
-      for (const r of result.rows) buckets.set(r.priority, r.maxPos ?? -1);
-    }
-
-    const values = inputs.map((t) => {
-      const p = toDbPriority(t.priority);
-      const next = (buckets.get(p) ?? -1) + 1;
-      buckets.set(p, next);
+    const offsets = new Map<string, number>();
+    const values = inputs.map((task) => {
+      const priority = toDbPriority(task.priority);
+      const offset = offsets.get(priority) ?? 0;
+      offsets.set(priority, offset + 1);
       return {
-        title: t.title,
-        description: t.description,
-        status: toDbStatus(t.status),
-        priority: p,
-        customFields: t.customFields,
-        position: next,
+        title: task.title,
+        description: task.description,
+        status: toDbStatus(task.status),
+        priority,
+        customFields: task.customFields,
+        position: sql`(
+          SELECT COALESCE(MAX(${tasks.position}), -1) + ${offset + 1}
+          FROM ${tasks}
+          WHERE ${tasks.priority} = ${priority}
+        )`,
       };
     });
 
@@ -73,30 +64,33 @@ export async function PATCH(req: NextRequest) {
   try {
     if (patch.priority) {
       const dbPriority = toDbPriority(patch.priority);
-
-      const result = await db.execute<{ maxPos: number | null }>(sql`
-        SELECT COALESCE(MAX(position), -1) AS "maxPos"
+      const base = sql`(
+        SELECT COALESCE(MAX(${tasks.position}), -1)
         FROM ${tasks}
-        WHERE priority = ${dbPriority}
-      `);
-      let next = (result.rows[0]?.maxPos ?? -1) + 1;
+        WHERE ${tasks.priority} = ${dbPriority}
+          AND ${notInArray(tasks.id, ids)}
+      )`;
 
-      const updated = [];
-      for (const id of ids) {
-        const set: Record<string, unknown> = {
-          priority: dbPriority,
-          position: next++,
-          updatedAt: new Date(),
-        };
-        if (patch.status) set.status = toDbStatus(patch.status);
-        const [row] = await db
+      const queries = ids.map((id, index) =>
+        db
           .update(tasks)
-          .set(set)
+          .set({
+            priority: dbPriority,
+            position: sql`${base} + ${index + 1}`,
+            ...(patch.status && { status: toDbStatus(patch.status) }),
+            updatedAt: new Date(),
+          })
           .where(eq(tasks.id, id))
-          .returning();
-        if (row) updated.push(serializeTask(row));
-      }
-      return apiOk(updated);
+          .returning(),
+      );
+
+      const results = await db.batch(
+        queries as [
+          (typeof queries)[number],
+          ...(typeof queries)[number][],
+        ],
+      );
+      return apiOk(results.flat().map(serializeTask));
     }
 
     // status-only update

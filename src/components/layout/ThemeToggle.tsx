@@ -20,7 +20,9 @@ export default function ThemeToggle() {
     document.documentElement.classList.toggle("dark", next === "dark");
     try {
       localStorage.setItem("theme", next);
-    } catch {}
+    } catch {
+      // Theme persistence is optional when storage is unavailable.
+    }
   };
 
   if (!mounted) return <div className="h-9 w-9" aria-hidden />;

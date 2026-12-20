@@ -9,9 +9,9 @@ import {
   openTaskDetail,
   openDeleteConfirm,
   openBulkEdit,
-  selectIsDeleteConfirmOpen,
 } from "@/features/ui/uiSlice";
 import { Task, SortField, SortDirection } from "@/types";
+import { useListTasksQuery } from "@/features/tasks/tasksApi";
 import {
   getStatusBadgeClass,
   getPriorityBadgeClass,
@@ -20,10 +20,20 @@ import {
 
 const ListView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const tasks = useAppSelector((state) => state.tasks.items);
   const filterConfig = useAppSelector((state) => state.ui.filterConfig);
   const sortConfig = useAppSelector((state) => state.ui.sortConfig);
-  const isDeleteConfirmOpen = useAppSelector(selectIsDeleteConfirmOpen);
+  const {
+    data: tasks = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useListTasksQuery({
+    status: filterConfig.status,
+    priority: filterConfig.priority,
+    search: filterConfig.searchTerm,
+    sortBy: sortConfig.field,
+    sortDir: sortConfig.direction,
+  });
 
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
     new Set()
@@ -34,70 +44,22 @@ const ListView: React.FC = () => {
 
   useEffect(() => {
     const taskIdsSet = new Set(tasks.map((task) => task.id));
-
-    const updatedSelections = new Set<string>();
-    selectedTaskIds.forEach((id) => {
-      if (taskIdsSet.has(id)) {
-        updatedSelections.add(id);
+    setSelectedTaskIds((previous) => {
+      const updatedSelections = new Set<string>();
+      previous.forEach((id) => {
+        if (taskIdsSet.has(id)) updatedSelections.add(id);
+      });
+      if (
+        previous.size === updatedSelections.size &&
+        Array.from(previous).every((id) => updatedSelections.has(id))
+      ) {
+        return previous;
       }
+      return updatedSelections;
     });
-
-    setSelectedTaskIds(updatedSelections);
   }, [tasks]);
 
-  useEffect(() => {
-    if (!isDeleteConfirmOpen) {
-    }
-  }, [isDeleteConfirmOpen]);
-
-  const filteredAndSortedTasks = React.useMemo(() => {
-    let result = tasks.filter((task) => {
-      if (
-        filterConfig.status !== "all" &&
-        task.status !== filterConfig.status
-      ) {
-        return false;
-      }
-
-      if (
-        filterConfig.priority !== "all" &&
-        task.priority !== filterConfig.priority
-      ) {
-        return false;
-      }
-
-      if (
-        filterConfig.searchTerm &&
-        !task.title
-          .toLowerCase()
-          .includes(filterConfig.searchTerm.toLowerCase())
-      ) {
-        return false;
-      }
-
-      return true;
-    });
-
-    result.sort((a, b) => {
-      const { field, direction } = sortConfig;
-      const multiplier = direction === "asc" ? 1 : -1;
-
-      if (field === "createdAt" || field === "updatedAt") {
-        return (
-          multiplier *
-          (new Date(a[field]).getTime() - new Date(b[field]).getTime())
-        );
-      }
-
-      if (typeof a[field] === "string" && typeof b[field] === "string") {
-        return multiplier * a[field].localeCompare(b[field] as string);
-      }
-
-      return 0;
-    });
-
-    return result;
-  }, [tasks, filterConfig, sortConfig]);
+  const filteredAndSortedTasks = tasks;
 
   useEffect(() => {
     setCurrentPage(1);
@@ -174,6 +136,21 @@ const ListView: React.FC = () => {
 
   return (
     <div className="overflow-hidden rounded-lg border border-black/5 bg-white shadow-sm dark:border-white/5 dark:bg-zinc-950">
+      {isLoading && (
+        <div className="p-6 text-sm text-zinc-500">Loading tasks...</div>
+      )}
+      {isError && (
+        <div className="flex items-center justify-between border-b border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>Could not load tasks.</span>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="rounded border border-red-300 px-3 py-1"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {selectedTaskIds.size > 0 && (
         <div className="flex items-center justify-between border-b border-black/5 bg-violet-50 px-4 py-2 dark:border-white/5 dark:bg-violet-500/10">
           <span className="text-sm font-medium text-violet-700 dark:text-violet-300">

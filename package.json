@@ -1,5 +1,5 @@
 {
-  "name": "task-management",
+  "name": "notionesque",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
@@ -27,10 +28,8 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-redux": "^9.2.0",
-    "redux-persist": "^6.0.0",
     "server-only": "^0.0.1",
     "tailwindcss": "^4.0.14",
-    "uuid": "^11.1.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

@@ -34,7 +34,7 @@ export async function PATCH(req: NextRequest, ctx: RouteContext) {
     const expr =
       value === undefined
         ? sql`${tasks.customFields} - ${key}`
-        : sql`jsonb_set(${tasks.customFields}, ${sql.raw(`'{${key.replace(/'/g, "''")}}'`)}, ${JSON.stringify(value)}::jsonb, true)`;
+        : sql`jsonb_set(${tasks.customFields}, ARRAY[${key}]::text[], ${JSON.stringify(value)}::jsonb, true)`;
 
     const [row] = await db
       .update(tasks)

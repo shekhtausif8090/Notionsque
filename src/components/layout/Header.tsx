@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
@@ -18,15 +18,24 @@ const Header: React.FC = () => {
   const dispatch = useAppDispatch();
   const pathname = usePathname();
   const filterConfig = useAppSelector((state) => state.ui.filterConfig);
+  const [searchTerm, setSearchInput] = useState(filterConfig.searchTerm);
 
   const handleCreateTask = () => dispatch(openTaskModal(null));
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) =>
-    dispatch(setSearchTerm(e.target.value));
+    setSearchInput(e.target.value);
   const handleStatusFilterChange = (e: React.ChangeEvent<HTMLSelectElement>) =>
     dispatch(setFilterStatus(e.target.value as TaskStatus | "all"));
   const handlePriorityFilterChange = (
     e: React.ChangeEvent<HTMLSelectElement>
   ) => dispatch(setFilterPriority(e.target.value as TaskPriority | "all"));
+
+  useEffect(() => setSearchInput(filterConfig.searchTerm), [filterConfig.searchTerm]);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      if (searchTerm !== filterConfig.searchTerm) dispatch(setSearchTerm(searchTerm));
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [searchTerm, filterConfig.searchTerm, dispatch]);
 
   const tabClass = (active: boolean) =>
     `px-3 py-1 rounded-md text-sm font-medium transition-colors ${
@@ -75,7 +84,7 @@ const Header: React.FC = () => {
             <input
               type="text"
               placeholder="Search tasks..."
-              value={filterConfig.searchTerm}
+              value={searchTerm}
               onChange={handleSearchChange}
               className={`${fieldClass} w-full pl-9`}
             />
